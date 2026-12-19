@@ -14,4 +14,8 @@ export class ProviderError extends Error {
 }
 export interface AIProvider {
   interpret(context: unknown): Promise<unknown>;
+  answerQuestion?(input: {
+    question: string;
+    context: unknown;
+  }): Promise<unknown>;
 }

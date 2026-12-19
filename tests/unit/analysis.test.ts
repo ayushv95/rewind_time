@@ -198,6 +198,34 @@ test("Gemini sends stateless structured requests and parses only model output", 
     contextNote: "",
   });
 });
+test("Gemini answers questions as a bounded cited JSON response", async () => {
+  const provider = new GeminiProvider(
+    { apiKey: "test-only", model: "test-model" },
+    async (_url, init) => {
+      const request = JSON.parse(String(init?.body));
+      assert.match(request.input, /How many interview days/);
+      return Response.json({
+        status: "completed",
+        output_text: JSON.stringify({
+          content: "Three interview days were recorded.",
+          evidenceIds: ["agg_records"],
+          evidenceLevel: "SUPPORTED",
+        }),
+      });
+    },
+  );
+  assert.deepEqual(
+    await provider.answerQuestion({
+      question: "How many interview days?",
+      context: { aggregates: [] },
+    }),
+    {
+      content: "Three interview days were recorded.",
+      evidenceIds: ["agg_records"],
+      evidenceLevel: "SUPPORTED",
+    },
+  );
+});
 test("Gemini handles quota, refusal, malformed output, timeout, and oversize responses safely", async () => {
   for (const response of [
     new Response("quota", { status: 429 }),

@@ -24,16 +24,20 @@ function PrivateContent({ id, section }: { id: string; section: string }) {
   const router = useRouter();
   const [snapshot, setSnapshot] = useState<AnalysisSnapshot | null>(null),
     [error, setError] = useState("");
+  const [loadingAnalysis, setLoadingAnalysis] = useState(true);
   const [busy, setBusy] = useState(false),
     [consent, setConsent] = useState(false),
     [stage, setStage] = useState("");
   const load = useCallback(
     async (preserveError = false) => {
       if (!session) return;
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 15000);
       try {
         const response = await fetch(`/api/analyses/${id}`, {
           headers: { Authorization: `Bearer ${session.access_token}` },
           cache: "no-store",
+          signal: controller.signal,
         });
         const body = await response.json();
         if (!response.ok) throw new Error(body.error);
@@ -41,10 +45,15 @@ function PrivateContent({ id, section }: { id: string; section: string }) {
         if (!preserveError) setError("");
       } catch (error) {
         setError(
-          error instanceof Error
-            ? error.message
-            : "Your saved analysis could not be loaded. Retry when connected.",
+          error instanceof DOMException && error.name === "AbortError"
+            ? "The saved analysis took too long to load. Check your connection and retry."
+            : error instanceof Error
+              ? error.message
+              : "Your saved analysis could not be loaded. Retry when connected.",
         );
+      } finally {
+        window.clearTimeout(timeout);
+        setLoadingAnalysis(false);
       }
     },
     [id, session],
@@ -86,7 +95,12 @@ function PrivateContent({ id, section }: { id: string; section: string }) {
   if (!snapshot)
     return (
       <main id="main-content" className="space-y-5 p-10">
-        <p role="status">{error || "Loading your saved records…"}</p>
+        <p role={error ? "alert" : "status"}>
+          {error ||
+            (loadingAnalysis
+              ? "Loading your saved records…"
+              : "Your saved analysis is not available yet.")}
+        </p>
         <Button variant="outline" onClick={() => void load()}>
           Retry
         </Button>

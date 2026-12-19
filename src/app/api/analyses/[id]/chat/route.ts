@@ -3,6 +3,9 @@ import { z } from "zod";
 import { authorize, adminClient } from "@/lib/supabase/server";
 import { loadAnalysis } from "@/lib/supabase/repository";
 import { answerGrounded } from "@/lib/workflow/grounded";
+import { GeminiProvider } from "@/lib/ai/gemini";
+import { ProviderError } from "@/lib/ai/provider";
+import { buildContext } from "@/lib/analysis/context";
 import {
   checkOrigin,
   errorResponse,
@@ -63,7 +66,50 @@ export async function POST(
       evidence_ids: [],
       evidence_level: "INSUFFICIENT",
     };
-    const answer = answerGrounded(snapshot, parsed.data.question);
+    let answer;
+    try {
+      const context = buildContext(snapshot);
+      const modelAnswer = await new GeminiProvider({
+        apiKey: process.env.GEMINI_API_KEY ?? "",
+        model: process.env.GEMINI_MODEL ?? "",
+      }).answerQuestion({
+        question: parsed.data.question,
+        context: context.data,
+      });
+      if (!modelAnswer || typeof modelAnswer !== "object")
+        throw new Error("invalid");
+      const candidate = modelAnswer as {
+        content?: unknown;
+        evidenceIds?: unknown;
+        evidenceLevel?: unknown;
+      };
+      const evidenceIds = Array.isArray(candidate.evidenceIds)
+        ? candidate.evidenceIds.filter(
+            (id): id is string =>
+              typeof id === "string" && context.allowedIds.has(id),
+          )
+        : [];
+      const level =
+        candidate.evidenceLevel === "SUPPORTED" ||
+        candidate.evidenceLevel === "POSSIBLE" ||
+        candidate.evidenceLevel === "INSUFFICIENT"
+          ? candidate.evidenceLevel
+          : "INSUFFICIENT";
+      if (typeof candidate.content !== "string" || !candidate.content.trim())
+        throw new Error("invalid");
+      answer = {
+        id: crypto.randomUUID(),
+        role: "assistant" as const,
+        content: candidate.content.slice(0, 5000),
+        evidenceIds,
+        evidenceLevel: level,
+        createdAt: new Date().toISOString(),
+      };
+    } catch (error) {
+      if (error instanceof ProviderError)
+        throw new HttpError(503, error.message);
+      answer = answerGrounded(snapshot, parsed.data.question);
+    }
     const { error } = await admin.from("analyst_messages").insert([
       { ...user, analysis_id: id, user_id: userId },
       {

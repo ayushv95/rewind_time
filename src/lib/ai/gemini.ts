@@ -241,4 +241,61 @@ export class GeminiProvider implements AIProvider {
       );
     }
   }
+
+  async answerQuestion(input: {
+    question: string;
+    context: unknown;
+  }): Promise<unknown> {
+    if (!this.config.apiKey || !this.config.model)
+      throw new ProviderError("configuration", "AI is not configured.");
+    const response = await this.fetcher(
+      "https://generativelanguage.googleapis.com/v1beta/interactions",
+      {
+        method: "POST",
+        cache: "no-store",
+        signal: AbortSignal.timeout(this.config.timeoutMs ?? 45000),
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": this.config.apiKey,
+          "Api-Revision": "2026-05-20",
+        },
+        body: JSON.stringify({
+          model: this.config.model,
+          store: false,
+          system_instruction: `${analysisPrompt}\nAnswer the user's question directly. Return exactly {"content":string,"evidenceIds":string[],"evidenceLevel":"SUPPORTED"|"POSSIBLE"|"INSUFFICIENT"}. Use only supplied IDs. If the context cannot answer, say so and use INSUFFICIENT.`,
+          input: JSON.stringify(input),
+          response_format: { type: "text", mime_type: "application/json" },
+        }),
+      },
+    );
+    if (response.status === 429)
+      throw new ProviderError(
+        "quota",
+        "Gemini quota is temporarily unavailable.",
+      );
+    if (!response.ok)
+      throw new ProviderError(
+        "unavailable",
+        "Gemini is unavailable. Your calculations are preserved.",
+      );
+    const body = await response.json();
+    const text =
+      body.output_text ??
+      body.steps
+        ?.filter((step: { type: string }) => step.type === "model_output")
+        .flatMap(
+          (step: { content?: { type: string; text?: string }[] }) =>
+            step.content ?? [],
+        )
+        .find((part: { type: string }) => part.type === "text")?.text;
+    if (!text) throw new ProviderError("invalid", "Gemini returned no answer.");
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new ProviderError(
+        "invalid",
+        "Gemini returned an unreadable answer.",
+      );
+    }
+  }
 }

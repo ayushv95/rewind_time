@@ -20,9 +20,8 @@ test("insights filter, evidence drawer focus, and sparse months remain inspectab
   const drawer = page.getByRole("dialog");
   await expect(drawer).toBeVisible();
   await expect(
-    drawer.getByText("fictional-year.csv", { exact: true }).first(),
+    drawer.getByText(/contributing source records/).first(),
   ).toBeVisible();
-  await expect(drawer.getByText(/CSV row/).first()).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
   await expect(trigger).toBeFocused();

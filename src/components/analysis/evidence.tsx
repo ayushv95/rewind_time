@@ -1,10 +1,7 @@
 "use client";
-import { useState } from "react";
 import type { AnalysisSnapshot, EvidenceLevel } from "@/types/analysis";
-import { sourceLabel } from "@/types/ingestion";
 import { Sheet } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
-
 export function EvidenceBadge({ level }: { level: EvidenceLevel }) {
   const label = {
     SUPPORTED: "Supported",
@@ -28,7 +25,6 @@ export function EvidenceBadge({ level }: { level: EvidenceLevel }) {
     </span>
   );
 }
-
 function EvidenceContent({
   snapshot,
   ids,
@@ -36,19 +32,11 @@ function EvidenceContent({
   snapshot: AnalysisSnapshot;
   ids: string[];
 }) {
-  const [shown, setShown] = useState(10);
   const aggregates = snapshot.data.aggregates.filter((item) =>
     ids.includes(item.id),
   );
-  const recordIds = new Set([
-    ...ids,
-    ...aggregates.flatMap((item) => item.recordIds),
-  ]);
-  const records = snapshot.files
-    .flatMap((file) =>
-      file.records.map((record) => ({ ...record, filename: file.filename })),
-    )
-    .filter((record) => recordIds.has(record.id));
+  const recordCount = new Set(aggregates.flatMap((item) => item.recordIds))
+    .size;
   return (
     <div className="space-y-5">
       {aggregates.map((item) => (
@@ -67,48 +55,19 @@ function EvidenceContent({
           </p>
         </section>
       ))}
-      {records.length === 0 && (
+      {recordCount === 0 && (
         <p className="leading-7 text-muted-foreground">
           No source records support this conclusion. It is presented as an
-          explicit unknown, not a factual finding.
+          explicit unknown.
         </p>
       )}
-      {records.slice(0, shown).map((record) => (
-        <article
-          key={record.id}
-          className="rounded-lg border border-border p-5"
-        >
-          <p className="break-all font-medium">{record.filename}</p>
-          <p className="mt-2 text-sm text-primary">
-            {sourceLabel(record.sourceLocator)} ·{" "}
-            {record.date?.slice(0, 10) ?? "Undated"}
-          </p>
-          <p className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words leading-7 [overflow-wrap:anywhere]">
-            {record.content}
-          </p>
-          <p className="mt-3 text-sm text-muted-foreground">
-            {record.category}
-          </p>
-          <details className="mt-3 text-sm text-muted-foreground">
-            <summary className="cursor-pointer">Source ID</summary>
-            <p className="mt-2 break-all font-mono">{record.id}</p>
-          </details>
-        </article>
-      ))}
-      {shown < records.length && (
-        <Button variant="outline" onClick={() => setShown(shown + 10)}>
-          Show next sources ({records.length - shown} remaining)
-        </Button>
-      )}
       <p className="leading-7 text-muted-foreground">
-        Citations establish traceability, not certainty. The original records
-        may be incomplete, and an interpretation can still be wrong. Asking and
-        challenging arrive in Phase 4.
+        Source cells are hidden in this view. Citations establish traceability,
+        not certainty; records may be incomplete.
       </p>
     </div>
   );
 }
-
 export function EvidenceDrawer({
   snapshot,
   ids,
@@ -123,7 +82,7 @@ export function EvidenceDrawer({
   return (
     <Sheet
       title={title}
-      description="Inspect the sources and calculations behind this statement."
+      description="Inspect the calculations behind this statement. Source cells remain private in this view."
       trigger={<Button variant="outline">{label}</Button>}
     >
       <EvidenceContent snapshot={snapshot} ids={ids} />
