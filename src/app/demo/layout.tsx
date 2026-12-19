@@ -1,0 +1,9 @@
+import Link from "next/link";
+import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { Brand } from "@/components/brand";
+import { WorkspaceNav } from "@/components/workspace-nav";
+import { Button } from "@/components/ui/button";
+
+export default function DemoLayout({ children }: { children: React.ReactNode }) {
+  return <div className="mx-auto min-h-screen max-w-[1600px] lg:grid lg:grid-cols-[248px_1fr]"><aside className="border-b border-border p-6 lg:flex lg:min-h-screen lg:flex-col lg:border-r lg:border-b-0 lg:p-7"><Brand /><p className="eyebrow mb-4 mt-9 text-muted-foreground">Your reflection</p><WorkspaceNav /><div className="mt-6 border-t border-border pt-5 lg:mt-auto"><p className="text-xs leading-6 text-muted-foreground">Foundation preview<br /><span className="text-primary">No personal data connected</span></p><Link href="/" className="mt-4 inline-flex min-h-11 items-center gap-2 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft size={14} /> Back to home</Link></div></aside><div className="min-w-0"><header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-5 lg:px-12"><div className="flex items-center gap-3"><span className="size-1.5 rounded-full bg-primary" /><span className="text-sm">Demo workspace</span><span className="rounded-full border border-border px-2 py-1 text-[10px] text-muted-foreground">PREVIEW</span></div><Button asChild variant="outline"><Link href="/new">New analysis <ArrowUpRight /></Link></Button></header><main id="main-content" className="px-6 py-10 lg:px-12 lg:py-12"><div className="mb-10 rounded-md border border-primary/20 bg-primary/5 px-4 py-3 text-xs leading-6 text-muted-foreground"><span className="font-medium text-primary">An honest starting point.</span> This is an empty demo. Fictional sample records arrive in Phase 2; analysis follows in Phase 3.</div>{children}</main></div></div>;
+}

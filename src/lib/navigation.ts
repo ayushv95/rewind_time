@@ -1,0 +1,10 @@
+export const sections = {
+  overview: { label: "Overview", eyebrow: "The bigger picture", title: "A little distance. A clearer view.", emptyTitle: "Your year is still a blank page.", description: "There are no records or findings in this preview. Once data processing and analysis are available, your year’s overview will begin here.", phase: "Data in Phase 2 · Analysis in Phase 3" },
+  timeline: { label: "Timeline", eyebrow: "Month by month", title: "See how your year unfolded.", emptyTitle: "No moments to map yet.", description: "Your timeline will connect dated records and supported milestones. Months without evidence will stay visibly empty.", phase: "Available in Phase 3" },
+  insights: { label: "Insights", eyebrow: "Follow the evidence", title: "Patterns worth a closer look.", emptyTitle: "Insight starts with evidence.", description: "No insights have been generated. Future findings will include source references, uncertainty, and limitations you can inspect.", phase: "Available in Phase 3" },
+  analyst: { label: "AI Analyst", eyebrow: "A conversation with context", title: "Make room for better questions.", emptyTitle: "Your analyst isn’t connected yet.", description: "Evidence-backed questions, follow-ups, and corrections are planned. No messages are collected or sent to an AI provider in this preview.", phase: "Available in Phase 4" },
+  "next-year": { label: "Next Year", eyebrow: "Carry the learning forward", title: "An intentional next chapter.", emptyTitle: "A plan begins with understanding.", description: "Future recommendations will connect to actual findings. There are no suggested goals or commitments in this empty workspace.", phase: "Available in Phase 5" },
+  story: { label: "Your Story", eyebrow: "In your own light", title: "A year worth making sense of.", emptyTitle: "Your story is yet to be written.", description: "Story creation, privacy exclusions, and sharing will arrive together. Nothing in this preview is published or shared.", phase: "Available in Phase 5" },
+} as const;
+
+export type SectionKey = keyof typeof sections;
