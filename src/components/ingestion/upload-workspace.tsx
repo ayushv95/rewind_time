@@ -431,6 +431,9 @@ export function UploadWorkspace({
                 file: item.file,
                 category: item.categoryOverride ?? null,
               }))}
+            guestFiles={files.flatMap((item) =>
+              item.result?.status === "ready" ? [item.result.file] : [],
+            )}
           />
         </section>
       )}

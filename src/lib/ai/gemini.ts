@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { ProviderError, type AIProvider } from "./provider";
 import { analysisPrompt } from "./prompt";
-import { responseJsonSchema } from "./schemas";
 
 const block = z.object({ type: z.string(), text: z.string().optional() });
 const envelope = z.object({
@@ -52,7 +51,6 @@ export class GeminiProvider implements AIProvider {
             response_format: {
               type: "text",
               mime_type: "application/json",
-              schema: responseJsonSchema,
             },
           }),
         },

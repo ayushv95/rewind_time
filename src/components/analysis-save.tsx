@@ -6,17 +6,23 @@ import { useAuth } from "./auth-provider";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import type { Category } from "@/types/ingestion";
+import type { ParsedFile } from "@/types/ingestion";
+import type { AnalysisSnapshot } from "@/types/analysis";
+import { buildAggregates } from "@/lib/analysis/aggregate";
+import { AnalysisDashboard } from "./analysis/dashboard";
 
 export function AnalysisSave({
   year,
   files,
   disabled,
   onBusyChange,
+  guestFiles,
 }: {
   year: number;
   files: { file: File; category: Category | null }[];
   disabled: boolean;
   onBusyChange: (busy: boolean) => void;
+  guestFiles: ParsedFile[];
 }) {
   const { session, loading, error } = useAuth();
   const router = useRouter();
@@ -24,6 +30,9 @@ export function AnalysisSave({
     [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
+  const [guestSnapshot, setGuestSnapshot] = useState<AnalysisSnapshot | null>(
+    null,
+  );
   const requestId = useRef<string | null>(null);
   return (
     <Card className="space-y-5 p-6">
@@ -82,10 +91,60 @@ export function AnalysisSave({
         }
         onClick={async () => {
           if (!session) {
-            window.open("/account", "_blank", "noopener,noreferrer");
-            setMessage(
-              "Sign in in the account tab, then return here and click Analyze my year again.",
+            const used = window.localStorage.getItem(
+              "rewind_time_guest_review",
             );
+            if (!used && guestFiles.length) {
+              const now = new Date().toISOString();
+              const id = crypto.randomUUID();
+              const filesForReview = guestFiles.map((file) => ({
+                ...file,
+                analysisId: id,
+                records: file.records.map((record) => ({
+                  ...record,
+                  analysisId: id,
+                })),
+              }));
+              const guest: AnalysisSnapshot = {
+                id,
+                title: `Guest review for ${year}`,
+                year,
+                files: filesForReview,
+                data: buildAggregates(filesForReview, year),
+                interpretation: null,
+                status: "ready",
+                error: null,
+                createdAt: now,
+                updatedAt: now,
+                mode: "private",
+                attempts: 0,
+                model: null,
+              };
+              setGuestSnapshot(guest);
+              setMessage(
+                "Generating your one-time free Gemini review. It will remain in this browser and will not be saved to Supabase.",
+              );
+              const response = await fetch("/api/guest/interpret", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(guest),
+              });
+              const result = await response.json();
+              if (response.ok) {
+                window.localStorage.setItem("rewind_time_guest_review", "used");
+                setGuestSnapshot(result);
+              }
+              else
+                setMessage(
+                  result.error ??
+                    "Gemini could not complete the free review. Your deterministic calculations remain available.",
+                );
+            } else {
+              window.open("/account", "_blank", "noopener,noreferrer");
+              setMessage(
+                "Your one-time guest review has already been used. Sign in to save another analysis.",
+              );
+            }
             return;
           }
           setBusy(true);
@@ -135,6 +194,14 @@ export function AnalysisSave({
       <p role="status" className="text-sm leading-7 text-muted-foreground">
         {message}
       </p>
+      {guestSnapshot && (
+        <div className="border-t border-border pt-6">
+          <p className="mb-4 text-sm text-primary">
+            Guest review · deterministic calculations only
+          </p>
+          <AnalysisDashboard snapshot={guestSnapshot} section="overview" />
+        </div>
+      )}
     </Card>
   );
 }
