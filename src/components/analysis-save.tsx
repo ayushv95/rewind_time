@@ -24,7 +24,7 @@ export function AnalysisSave({
   onBusyChange: (busy: boolean) => void;
   guestFiles: ParsedFile[];
 }) {
-  const { session, loading, error } = useAuth();
+  const { session, loading } = useAuth();
   const router = useRouter();
   const [title, setTitle] = useState(`My ${year} reflection`),
     [consent, setConsent] = useState(false);
@@ -38,23 +38,13 @@ export function AnalysisSave({
     <Card className="space-y-5 p-6">
       <h3 className="editorial text-3xl">Ready to understand your year?</h3>
       <p className="leading-7 text-muted-foreground">
-        Save these reviewed sources privately to build verified calculations.
-        Sending excerpts to Gemini is a separate choice on the next screen.
+        Get one free Gemini review from these reviewed sources. Save it to a
+        private account only if you want to keep it or make more reviews.
       </p>
       {loading ? (
         <p role="status">Checking account…</p>
       ) : !session ? (
-        <p>
-          {error ?? "Sign in to save your analysis."}{" "}
-          <Link
-            href="/account"
-            target="_blank"
-            rel="noreferrer"
-            className="text-primary underline"
-          >
-            Open account in a new tab
-          </Link>
-        </p>
+        <p>No account is needed for your first review.</p>
       ) : (
         <p className="text-sm text-muted-foreground">
           Private workspace · {session.user.email}
@@ -133,8 +123,7 @@ export function AnalysisSave({
               if (response.ok) {
                 window.localStorage.setItem("rewind_time_guest_review", "used");
                 setGuestSnapshot(result);
-              }
-              else
+              } else
                 setMessage(
                   result.error ??
                     "Gemini could not complete the free review. Your deterministic calculations remain available.",
@@ -189,7 +178,7 @@ export function AnalysisSave({
           ? "Saving your year…"
           : session
             ? "Analyze my year"
-            : "Sign in to analyze"}
+            : "Review my year free"}
       </Button>
       <p role="status" className="text-sm leading-7 text-muted-foreground">
         {message}
@@ -200,6 +189,18 @@ export function AnalysisSave({
             Guest review · deterministic calculations only
           </p>
           <AnalysisDashboard snapshot={guestSnapshot} section="overview" />
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Button asChild>
+              <Link href="/account" target="_blank" rel="noreferrer">
+                Save this review
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/account" target="_blank" rel="noreferrer">
+                Make more reviews
+              </Link>
+            </Button>
+          </div>
         </div>
       )}
     </Card>

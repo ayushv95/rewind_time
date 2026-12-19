@@ -2,6 +2,58 @@ import { z } from "zod";
 import { ProviderError, type AIProvider } from "./provider";
 import { analysisPrompt } from "./prompt";
 
+const providerSchema = {
+  type: "object",
+  properties: {
+    insights: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          title: { type: "string" },
+          explanation: { type: "string" },
+          category: { type: "string" },
+          kind: { type: "string" },
+          periodStart: { type: "string" },
+          periodEnd: { type: "string" },
+          evidenceLevel: { type: "string" },
+          evidenceIds: { type: "array", items: { type: "string" } },
+          limitations: { type: "string" },
+          numericClaims: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                aggregateId: { type: "string" },
+                value: { type: "number" },
+              },
+              required: ["aggregateId", "value"],
+            },
+          },
+          isPrivate: { type: "boolean" },
+        },
+        required: [
+          "id",
+          "title",
+          "explanation",
+          "category",
+          "kind",
+          "periodStart",
+          "periodEnd",
+          "evidenceLevel",
+          "evidenceIds",
+          "limitations",
+          "numericClaims",
+          "isPrivate",
+        ],
+      },
+    },
+    contextNote: { type: "string" },
+  },
+  required: ["insights", "contextNote"],
+};
+
 const block = z.object({ type: z.string(), text: z.string().optional() });
 const envelope = z.object({
   status: z.string().optional(),
@@ -11,6 +63,66 @@ const envelope = z.object({
     .array(z.object({ type: z.string(), content: z.array(block).optional() }))
     .optional(),
 });
+
+function normalizeModelOutput(value: unknown): unknown {
+  if (!value || typeof value !== "object") return value;
+  const source = value as Record<string, unknown>;
+  const raw = Array.isArray(source.insights)
+    ? source.insights
+    : Array.isArray(source.findings)
+      ? source.findings
+      : [];
+  const insights = raw.map((item, index) => {
+    const row =
+      item && typeof item === "object" ? (item as Record<string, unknown>) : {};
+    const level = String(
+      row.evidenceLevel ?? row.status ?? "POSSIBLE",
+    ).toUpperCase();
+    const kind = String(row.kind ?? "pattern").toLowerCase();
+    return {
+      id: String(row.id ?? `gemini_${index + 1}`),
+      title: String(row.title ?? "Observed pattern"),
+      explanation: String(
+        row.explanation ??
+          row.statement ??
+          "The available records suggest a pattern.",
+      ),
+      category: row.category,
+      kind: [
+        "pattern",
+        "turning_point",
+        "milestone",
+        "difficulty",
+        "unknown",
+      ].includes(kind)
+        ? kind
+        : "pattern",
+      periodStart: String(row.periodStart ?? "1900-01-01"),
+      periodEnd: String(row.periodEnd ?? "2100-12-31"),
+      evidenceLevel:
+        level === "HIGH"
+          ? "SUPPORTED"
+          : level === "LOW"
+            ? "INSUFFICIENT"
+            : level === "MEDIUM"
+              ? "POSSIBLE"
+              : level,
+      evidenceIds: Array.isArray(row.evidenceIds) ? row.evidenceIds : [],
+      limitations: Array.isArray(row.limitations)
+        ? row.limitations.join(" ")
+        : String(row.limitations ?? "The selected records are incomplete."),
+      numericClaims: Array.isArray(row.numericClaims) ? row.numericClaims : [],
+      isPrivate: true,
+    };
+  });
+  return {
+    insights,
+    contextNote: String(
+      source.contextNote ??
+        "The records are selected evidence, not a complete account.",
+    ),
+  };
+}
 
 export class GeminiProvider implements AIProvider {
   constructor(
@@ -51,6 +163,7 @@ export class GeminiProvider implements AIProvider {
             response_format: {
               type: "text",
               mime_type: "application/json",
+              schema: providerSchema,
             },
           }),
         },
@@ -111,7 +224,7 @@ export class GeminiProvider implements AIProvider {
           "refusal",
           "Gemini did not return an interpretation. Your source records remain available.",
         );
-      return JSON.parse(text);
+      return normalizeModelOutput(JSON.parse(text));
     } catch (error) {
       if (error instanceof ProviderError) throw error;
       if (
