@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { EvidenceBadge, EvidenceDrawer } from "./evidence";
 import { ActivityChart } from "./chart";
 import { DemoPreview } from "@/components/ingestion/demo-preview";
+import { AnalystPanel, DemoWorkflowPanel, PlanPanel, StoryPanel } from "./workflow-panels";
 
 function InsightCard({
   insight,
@@ -60,6 +61,13 @@ export function AnalysisDashboard({
       timeZone: "UTC",
     });
   if (!["overview", "timeline", "insights"].includes(section)) {
+    if (snapshot.mode === "demo") return <DemoWorkflowPanel snapshot={snapshot} section={section} />;
+    if (snapshot.mode === "private" && section === "analyst")
+      return <AnalystPanel snapshot={snapshot} />;
+    if (snapshot.mode === "private" && section === "next-year")
+      return <PlanPanel snapshot={snapshot} />;
+    if (snapshot.mode === "private" && section === "story")
+      return <StoryPanel snapshot={snapshot} />;
     return (
       <div className="max-w-2xl">
         <p className="eyebrow text-primary">Your next chapter</p>

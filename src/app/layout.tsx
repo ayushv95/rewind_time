@@ -4,7 +4,7 @@ import { AuthProvider } from "@/components/auth-provider";
 
 export const metadata: Metadata = {
   title: { default: "rewind_time — Your year, understood.", template: "%s | rewind_time" },
-  description: "Bring your records together and review the evidence behind your year. Upload and data preview available; AI interpretation is coming later.",
+  description: "Bring your records together, understand the evidence behind your year, and shape what comes next.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

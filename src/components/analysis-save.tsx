@@ -78,15 +78,16 @@ export function AnalysisSave({
       </label>
       <Button
         disabled={
-          disabled ||
-          busy ||
-          !session ||
-          !consent ||
-          !title.trim() ||
-          !files.length
+          disabled || busy || !consent || !title.trim() || !files.length
         }
         onClick={async () => {
-          if (!session) return;
+          if (!session) {
+            window.open("/account", "_blank", "noopener,noreferrer");
+            setMessage(
+              "Sign in in the account tab, then return here and click Analyze my year again.",
+            );
+            return;
+          }
           setBusy(true);
           onBusyChange(true);
           setMessage(
@@ -125,7 +126,11 @@ export function AnalysisSave({
           }
         }}
       >
-        {busy ? "Saving your year…" : "Analyze my year"}
+        {busy
+          ? "Saving your year…"
+          : session
+            ? "Analyze my year"
+            : "Sign in to analyze"}
       </Button>
       <p role="status" className="text-sm leading-7 text-muted-foreground">
         {message}

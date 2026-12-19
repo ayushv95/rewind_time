@@ -114,3 +114,39 @@ revoke all on function public.save_analysis(uuid,jsonb,text),public.claim_analys
 grant execute on function public.save_analysis(uuid,jsonb,text),public.claim_analysis(uuid,uuid,uuid),public.finish_analysis(uuid,uuid,uuid,jsonb,text,text) to service_role;
 
 notify pgrst, 'reload schema';
+
+-- Phase 4–5 workflow artifacts. Source records remain immutable; these tables
+-- store user context, plans, and explicitly allowlisted public story snapshots.
+create table public.analyst_messages (
+  id uuid primary key, analysis_id uuid not null, user_id uuid not null,
+  role text not null check (role in ('user','assistant')), content text not null check (length(content) between 1 and 6000),
+  evidence_ids jsonb not null default '[]'::jsonb, evidence_level text not null default 'INSUFFICIENT', created_at timestamptz not null default now(),
+  foreign key (analysis_id,user_id) references public.analyses(id,user_id) on delete cascade
+);
+create table public.user_corrections (
+  id uuid primary key, analysis_id uuid not null, user_id uuid not null, insight_id text not null,
+  content text not null check (length(content) between 1 and 3000), status text not null default 'pending' check (status in ('pending','accepted','rejected')), created_at timestamptz not null default now(),
+  foreign key (analysis_id,user_id) references public.analyses(id,user_id) on delete cascade
+);
+create table public.next_year_plans (
+  id uuid primary key, analysis_id uuid not null, user_id uuid not null, data jsonb not null, updated_at timestamptz not null default now(),
+  foreign key (analysis_id,user_id) references public.analyses(id,user_id) on delete cascade, unique(analysis_id,user_id)
+);
+create table public.story_snapshots (
+  id uuid primary key, analysis_id uuid not null, user_id uuid not null, data jsonb not null, token_hash text unique, revoked boolean not null default false, updated_at timestamptz not null default now(),
+  foreign key (analysis_id,user_id) references public.analyses(id,user_id) on delete cascade
+);
+alter table public.analyst_messages enable row level security;
+alter table public.user_corrections enable row level security;
+alter table public.next_year_plans enable row level security;
+alter table public.story_snapshots enable row level security;
+create policy owner_read on public.analyst_messages for select to authenticated using ((select auth.uid())=user_id);
+create policy owner_read on public.user_corrections for select to authenticated using ((select auth.uid())=user_id);
+create policy owner_read on public.next_year_plans for select to authenticated using ((select auth.uid())=user_id);
+create policy owner_read on public.story_snapshots for select to authenticated using ((select auth.uid())=user_id);
+revoke all on public.analyst_messages,public.user_corrections,public.next_year_plans,public.story_snapshots from anon,authenticated;
+grant select on public.analyst_messages,public.user_corrections,public.next_year_plans,public.story_snapshots to authenticated;
+grant all on public.analyst_messages,public.user_corrections,public.next_year_plans,public.story_snapshots to service_role;
+create index analyst_messages_analysis on public.analyst_messages(analysis_id,user_id,created_at);
+create index corrections_analysis on public.user_corrections(analysis_id,user_id,created_at);
+create index stories_token on public.story_snapshots(token_hash) where revoked=false;
