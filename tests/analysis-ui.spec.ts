@@ -20,7 +20,7 @@ test("insights filter, evidence drawer focus, and sparse months remain inspectab
   const drawer = page.getByRole("dialog");
   await expect(drawer).toBeVisible();
   await expect(
-    drawer.getByText(/contributing source records/).first(),
+    drawer.getByText(/Source cells are hidden/).first(),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
