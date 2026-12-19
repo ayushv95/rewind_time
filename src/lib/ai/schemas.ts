@@ -39,4 +39,12 @@ export const interpretationSchema = z
     contextNote: z.string().max(1200),
   })
   .strict();
+export const chatAnswerSchema = z
+  .object({
+    content: z.string().trim().min(1).max(1800),
+    evidenceIds: insightSchema.shape.evidenceIds,
+    evidenceLevel: insightSchema.shape.evidenceLevel,
+    numericClaims: insightSchema.shape.numericClaims,
+  })
+  .strict();
 export const responseJsonSchema = z.toJSONSchema(interpretationSchema);

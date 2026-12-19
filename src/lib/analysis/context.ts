@@ -1,6 +1,11 @@
 import type { AnalysisSnapshot } from "@/types/analysis";
+import type { SourceRecord } from "@/types/ingestion";
 
-export function buildContext(snapshot: AnalysisSnapshot, budget = 60000) {
+export function buildContext(
+  snapshot: AnalysisSnapshot,
+  budget = 60000,
+  scoreRecord?: (record: SourceRecord) => number,
+) {
   const included = new Set(snapshot.data.includedIds);
   const records = snapshot.files
     .flatMap((file) => file.records)
@@ -39,18 +44,25 @@ export function buildContext(snapshot: AnalysisSnapshot, budget = 60000) {
     used += size;
   }
   // Round-robin months prevents early months monopolizing a bounded context.
-  const buckets = snapshot.data.months.map((month) =>
-    records.filter(
-      (record) => Number(record.date!.slice(5, 7)) === month.month,
-    ),
+  const byMonth = new Map<number, { record: SourceRecord; score: number }[]>();
+  for (const record of records) {
+    if (!record.date) continue;
+    const month = Number(record.date.slice(5, 7));
+    const bucket = byMonth.get(month) ?? [];
+    bucket.push({ record, score: scoreRecord?.(record) ?? 0 });
+    byMonth.set(month, bucket);
+  }
+  const buckets = snapshot.data.months.map(
+    ({ month }) => byMonth.get(month) ?? [],
   );
-  for (
-    let row = 0;
-    row < Math.max(0, ...buckets.map((bucket) => bucket.length));
-    row++
-  ) {
+  if (scoreRecord) {
+    for (const bucket of buckets) bucket.sort((a, b) => b.score - a.score);
+  }
+  const maxRows = Math.max(0, ...buckets.map((bucket) => bucket.length));
+  selection: for (let row = 0; row < maxRows; row++) {
     for (const bucket of buckets) {
-      const record = bucket[row];
+      if (selected.length >= 120) break selection;
+      const record = bucket[row]?.record;
       if (!record) continue;
       const item = {
         id: record.id,
@@ -59,7 +71,7 @@ export function buildContext(snapshot: AnalysisSnapshot, budget = 60000) {
         content: record.content.slice(0, 2000),
       };
       const size = JSON.stringify(item).length + 1;
-      if (used + size > budget || selected.length >= 120) continue;
+      if (used + size > budget) continue;
       selected.push(item);
       used += size;
     }

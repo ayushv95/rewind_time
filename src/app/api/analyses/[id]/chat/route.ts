@@ -6,7 +6,7 @@ import { answerGrounded } from "@/lib/workflow/grounded";
 import { GeminiProvider } from "@/lib/ai/gemini";
 import { ProviderError } from "@/lib/ai/provider";
 import { buildQuestionContext } from "@/lib/analysis/question-context";
-import { validateInterpretation } from "@/lib/analysis/evidence";
+import { validateChatAnswer } from "@/lib/analysis/chat-answer";
 import {
   checkOrigin,
   errorResponse,
@@ -23,15 +23,15 @@ export async function GET(
     const { id } = await params;
     const { data, error } = await client
       .from("analyst_messages")
-      .select("*")
+      .select("id,role,content,evidence_ids,evidence_level,created_at")
       .eq("analysis_id", id)
       .eq("user_id", userId)
-      .order("created_at")
+      .order("created_at", { ascending: false })
       .limit(50);
     if (error) throw new HttpError(503, "Conversation history is unavailable.");
     return NextResponse.json(
       {
-        messages: (data ?? []).map((message) => ({
+        messages: (data ?? []).toReversed().map((message) => ({
           id: message.id,
           role: message.role,
           content: message.content,
@@ -105,66 +105,22 @@ export async function POST(
       }).answerQuestion({
         question: parsed.data.question,
         context: context.data,
-        history: (history ?? [])
-          .reverse()
-          .map((message) => ({
-            role: message.role,
-            content: message.content.slice(0, 5000),
-          })),
+        history: (history ?? []).reverse().map((message) => ({
+          role: message.role,
+          content: message.content.slice(0, 5000),
+        })),
       });
-      if (!modelAnswer || typeof modelAnswer !== "object")
-        throw new Error("invalid");
-      const candidate = modelAnswer as {
-        content?: unknown;
-        evidenceIds?: unknown;
-        evidenceLevel?: unknown;
-        numericClaims?: unknown;
-      };
-      if (
-        !Array.isArray(candidate.evidenceIds) ||
-        candidate.evidenceIds.some(
-          (ref) => typeof ref !== "string" || !context.allowedIds.has(ref),
-        )
-      )
-        throw new Error("Invalid citation");
-      const evidenceIds = candidate.evidenceIds as string[];
-      const level =
-        candidate.evidenceLevel === "SUPPORTED" ||
-        candidate.evidenceLevel === "POSSIBLE" ||
-        candidate.evidenceLevel === "INSUFFICIENT"
-          ? candidate.evidenceLevel
-          : "INSUFFICIENT";
-      if (typeof candidate.content !== "string" || !candidate.content.trim())
-        throw new Error("invalid");
-      validateInterpretation(
-        {
-          insights: [
-            {
-              id: "chat",
-              title: "Answer",
-              explanation: candidate.content,
-              category: "Other",
-              kind: level === "INSUFFICIENT" ? "unknown" : "pattern",
-              periodStart: `${snapshot.year}-01-01`,
-              periodEnd: `${snapshot.year}-12-31`,
-              evidenceIds,
-              evidenceLevel: level,
-              numericClaims: candidate.numericClaims,
-              limitations: "Limited to supplied records.",
-              isPrivate: true,
-            },
-          ],
-          contextNote: "",
-        },
+      const candidate = validateChatAnswer(
+        modelAnswer,
         snapshot,
         context.allowedIds,
       );
       answer = {
         id: crypto.randomUUID(),
         role: "assistant" as const,
-        content: candidate.content.slice(0, 5000),
-        evidenceIds,
-        evidenceLevel: level,
+        content: candidate.content,
+        evidenceIds: candidate.evidenceIds,
+        evidenceLevel: candidate.evidenceLevel,
         createdAt: new Date().toISOString(),
       };
     } catch (error) {

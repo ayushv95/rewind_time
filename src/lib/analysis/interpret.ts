@@ -17,7 +17,12 @@ export async function interpretAnalysis(
   let result = await provider.interpret(context.data);
   // One bounded retry for contract failures; never relax evidence checks.
   try {
-    validateInterpretation(result, snapshot, context.allowedIds);
+    const validated = validateInterpretation(
+      result,
+      snapshot,
+      context.allowedIds,
+    );
+    return { ...validated, contextNote: context.note };
   } catch (error) {
     result = await provider.interpret({
       ...context.data,

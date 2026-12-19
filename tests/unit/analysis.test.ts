@@ -5,6 +5,7 @@ import { decimalSum } from "../../src/lib/analysis/aggregate";
 import { validateInterpretation } from "../../src/lib/analysis/evidence";
 import { buildContext } from "../../src/lib/analysis/context";
 import { buildQuestionContext } from "../../src/lib/analysis/question-context";
+import { validateChatAnswer } from "../../src/lib/analysis/chat-answer";
 import { GeminiProvider } from "../../src/lib/ai/gemini";
 import { ProviderError } from "../../src/lib/ai/provider";
 import { interpretAnalysis } from "../../src/lib/analysis/interpret";
@@ -338,4 +339,84 @@ test("follow-up retrieval finds relevant records beyond the initial excerpt limi
   ]);
   assert.ok(context.allowedIds.has("record_149"));
   assert.equal(JSON.stringify(snapshot.files), before);
+});
+
+test("context scores each record once and ranks across files without losing monthly coverage", async () => {
+  const snapshot = await fixtureAnalysis();
+  const original = snapshot.files[0].records[0];
+  snapshot.files[0].records = Array.from({ length: 150 }, (_, index) => ({
+    ...original,
+    id: `record_${index}`,
+    content: "Routine activity",
+  }));
+  const target = {
+    ...original,
+    id: "record_target",
+    content: "Interview with a candidate",
+  };
+  const march = {
+    ...original,
+    id: "record_march",
+    date: "2025-03-01",
+    content: "March activity",
+  };
+  snapshot.files.push({
+    ...snapshot.files[0],
+    id: "second_file",
+    records: [target, march],
+  });
+  snapshot.data.includedIds = snapshot.files.flatMap((file) =>
+    file.records.map((record) => record.id),
+  );
+  let calls = 0;
+  const context = buildContext(snapshot, 60000, (record) => {
+    calls++;
+    return Number(record.id === target.id);
+  });
+  assert.equal(calls, 152);
+  assert.equal(context.data.records.length, 120);
+  assert.ok(context.allowedIds.has(target.id));
+  assert.ok(context.allowedIds.has(march.id));
+  assert.ok(
+    buildQuestionContext(snapshot, "interviews").allowedIds.has(target.id),
+  );
+});
+
+test("chat validator rejects malformed answers, invented citations and unsupported numbers", async () => {
+  const snapshot = await fixtureAnalysis();
+  const allowed = buildContext(snapshot).allowedIds;
+  const valid = {
+    content: "3 recorded entries.",
+    evidenceIds: ["agg_records"],
+    evidenceLevel: "SUPPORTED",
+    numericClaims: [{ aggregateId: "agg_records", value: 3 }],
+  };
+  assert.equal(
+    validateChatAnswer(valid, snapshot, allowed).content,
+    valid.content,
+  );
+  for (const invalid of [
+    { ...valid, evidenceLevel: "HIGH" },
+    { ...valid, evidenceIds: ["invented"] },
+    { ...valid, content: "99 recorded entries." },
+    { ...valid, numericClaims: [] },
+    { ...valid, extra: true },
+  ])
+    assert.throws(() => validateChatAnswer(invalid, snapshot, allowed));
+});
+
+test("Gemini falls back to outputs when steps have no model text and releases its reader", async () => {
+  const response = Response.json({
+    steps: [],
+    outputs: [{ type: "text", text: '{"insights":[],"contextNote":""}' }],
+  });
+  const provider = new GeminiProvider(
+    { apiKey: "test", model: "test" },
+    async () => response,
+  );
+  assert.deepEqual(await provider.interpret({}), {
+    insights: [],
+    contextNote: "",
+  });
+  assert.equal(response.body?.locked, false);
 });

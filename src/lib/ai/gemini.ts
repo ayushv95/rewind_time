@@ -97,20 +97,17 @@ export class GeminiProvider implements AIProvider {
   ): Promise<unknown> {
     // Short exact aliases prevent transcription errors in long hashed source IDs.
     const aliases = new Map<string, string>();
-    const compact = JSON.parse(
-      JSON.stringify(context, (_key, value) => {
-        if (
-          typeof value === "string" &&
-          /^(record_|agg_)/.test(value) &&
-          !/\s/.test(value)
-        ) {
-          if (!aliases.has(value))
-            aliases.set(value, `ref_${aliases.size + 1}`);
-          return aliases.get(value);
-        }
-        return value;
-      }),
-    );
+    const compact = JSON.stringify(context, (_key, value) => {
+      if (
+        typeof value === "string" &&
+        /^(record_|agg_)/.test(value) &&
+        !/\s/.test(value)
+      ) {
+        if (!aliases.has(value)) aliases.set(value, `ref_${aliases.size + 1}`);
+        return aliases.get(value);
+      }
+      return value;
+    });
     const originals = new Map(
       [...aliases].map(([original, alias]) => [alias, original]),
     );
@@ -139,7 +136,7 @@ export class GeminiProvider implements AIProvider {
               thinking_summaries: "none",
             },
             system_instruction: instruction,
-            input: JSON.stringify(compact),
+            input: compact,
             response_format: {
               type: "text",
               mime_type: "application/json",
@@ -166,21 +163,25 @@ export class GeminiProvider implements AIProvider {
         );
       let size = 0;
       const chunks: Uint8Array[] = [];
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        size += value.byteLength;
-        if (size > 256000) {
-          await reader.cancel();
-          throw new ProviderError(
-            "invalid",
-            "Gemini returned an oversized response. No findings were published.",
-          );
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > 256000) {
+            await reader.cancel();
+            throw new ProviderError(
+              "invalid",
+              "Gemini returned an oversized response. No findings were published.",
+            );
+          }
+          chunks.push(value);
         }
-        chunks.push(value);
+      } finally {
+        reader.releaseLock();
       }
       const result = envelope.parse(
-        JSON.parse(Buffer.concat(chunks).toString("utf8")),
+        JSON.parse(Buffer.concat(chunks, size).toString("utf8")),
       );
       if (result.status && result.status !== "completed")
         throw new ProviderError(
@@ -188,13 +189,13 @@ export class GeminiProvider implements AIProvider {
           "Gemini did not complete the interpretation. No unvalidated findings were displayed.",
         );
       const text =
-        result.output_text ??
+        result.output_text ||
         result.steps
           ?.filter((step) => step.type === "model_output")
           .flatMap((step) => step.content ?? [])
           .filter((part) => part.type === "text")
           .map((part) => part.text ?? "")
-          .join("") ??
+          .join("") ||
         result.outputs
           ?.filter((part) => part.type === "text")
           .map((part) => part.text ?? "")
