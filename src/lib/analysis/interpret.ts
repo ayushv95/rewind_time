@@ -14,7 +14,23 @@ export async function interpretAnalysis(
       "There are no dated records in the selected year. Add relevant data before asking for an interpretation.",
     );
   const context = buildContext(snapshot);
-  const result = await provider.interpret(context.data);
+  let result = await provider.interpret(context.data);
+  // One bounded retry for contract failures; never relax evidence checks.
+  try {
+    validateInterpretation(result, snapshot, context.allowedIds);
+  } catch (error) {
+    result = await provider.interpret({
+      ...context.data,
+      correction: {
+        instruction:
+          "Regenerate the interpretation from the original evidence. Correct the validation failure. Omit claims you cannot substantiate. Do not invent replacements.",
+        validation:
+          error instanceof Error
+            ? error.message.slice(0, 2000)
+            : "Invalid output contract",
+      },
+    });
+  }
   try {
     const validated = validateInterpretation(
       result,

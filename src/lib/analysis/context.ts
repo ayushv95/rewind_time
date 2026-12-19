@@ -12,7 +12,7 @@ export function buildContext(snapshot: AnalysisSnapshot, budget = 60000) {
     content: string;
   }[] = [];
   const candidates = snapshot.data.aggregates.map(
-    ({ id, label, value, unit, month, category, calculation }) => ({
+    ({ id, label, value, unit, month, category, calculation, recordIds }) => ({
       id,
       label,
       value,
@@ -20,6 +20,9 @@ export function buildContext(snapshot: AnalysisSnapshot, budget = 60000) {
       month,
       category,
       calculation,
+      sourceCount: new Set(recordIds).size,
+      periodStart: `${snapshot.year}-01-01`,
+      periodEnd: `${snapshot.year}-12-31`,
     }),
   );
   // Reserve space for the envelope, coverage, and application-authored notice.

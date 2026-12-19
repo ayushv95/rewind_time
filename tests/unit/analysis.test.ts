@@ -4,6 +4,7 @@ import { fixtureAnalysis } from "../fixtures/analysis";
 import { decimalSum } from "../../src/lib/analysis/aggregate";
 import { validateInterpretation } from "../../src/lib/analysis/evidence";
 import { buildContext } from "../../src/lib/analysis/context";
+import { buildQuestionContext } from "../../src/lib/analysis/question-context";
 import { GeminiProvider } from "../../src/lib/ai/gemini";
 import { ProviderError } from "../../src/lib/ai/provider";
 import { interpretAnalysis } from "../../src/lib/analysis/interpret";
@@ -251,4 +252,90 @@ test("Gemini handles quota, refusal, malformed output, timeout, and oversize res
     (error: unknown) =>
       error instanceof ProviderError && error.code === "timeout",
   );
+});
+
+test("Gemini aliases long references losslessly and chat uses its own contract", async () => {
+  const provider = new GeminiProvider(
+    { apiKey: "test", model: "test" },
+    async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      const input = JSON.parse(body.input);
+      assert.equal(input.context.aggregates[0].id, "ref_1");
+      assert.equal(input.history[0].content, "Tell me about drawing");
+      assert.ok(!body.system_instruction.includes("top-level keys: insights"));
+      assert.deepEqual(body.response_format.schema.required, [
+        "content",
+        "evidenceIds",
+        "evidenceLevel",
+        "numericClaims",
+      ]);
+      return Response.json({
+        outputs: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              content: "3 records.",
+              evidenceIds: ["ref_1"],
+              evidenceLevel: "SUPPORTED",
+              numericClaims: [{ aggregateId: "ref_1", value: 3 }],
+            }),
+          },
+        ],
+      });
+    },
+  );
+  const answer = await provider.answerQuestion({
+    question: "How many?",
+    history: [{ role: "user", content: "Tell me about drawing" }],
+    context: { aggregates: [{ id: "agg_records", value: 3 }] },
+  });
+  assert.deepEqual(answer, {
+    content: "3 records.",
+    evidenceIds: ["agg_records"],
+    evidenceLevel: "SUPPORTED",
+    numericClaims: [{ aggregateId: "agg_records", value: 3 }],
+  });
+});
+
+test("interpretation retries invalid output once and preserves validation", async () => {
+  const snapshot = await fixtureAnalysis();
+  let calls = 0;
+  const result = await interpretAnalysis(snapshot, {
+    interpret: async (context) => {
+      calls++;
+      if (calls === 1)
+        return {
+          insights: [{ ...insight, evidenceIds: ["invented"] }],
+          contextNote: "",
+        };
+      assert.ok((context as { correction?: unknown }).correction);
+      return { insights: [insight], contextNote: "" };
+    },
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.insights.length, 1);
+  const aggregate = buildContext(snapshot).data.aggregates.find(
+    (item) => item.id === "agg_records",
+  )!;
+  assert.equal(aggregate.sourceCount, 3);
+  assert.equal(aggregate.periodEnd, "2025-12-31");
+});
+
+test("follow-up retrieval finds relevant records beyond the initial excerpt limit", async () => {
+  const snapshot = await fixtureAnalysis();
+  const original = snapshot.files[0].records[0];
+  snapshot.files[0].records = Array.from({ length: 150 }, (_, index) => ({
+    ...original,
+    id: `record_${index}`,
+    content: index === 149 ? "Interview with a candidate" : "Routine activity",
+  }));
+  snapshot.data.includedIds = snapshot.files[0].records.map(
+    (record) => record.id,
+  );
+  const before = JSON.stringify(snapshot.files);
+  const context = buildQuestionContext(snapshot, "Tell me more", [
+    "What about interviews?",
+  ]);
+  assert.ok(context.allowedIds.has("record_149"));
+  assert.equal(JSON.stringify(snapshot.files), before);
 });

@@ -5,7 +5,8 @@ import { loadAnalysis } from "@/lib/supabase/repository";
 import { answerGrounded } from "@/lib/workflow/grounded";
 import { GeminiProvider } from "@/lib/ai/gemini";
 import { ProviderError } from "@/lib/ai/provider";
-import { buildContext } from "@/lib/analysis/context";
+import { buildQuestionContext } from "@/lib/analysis/question-context";
+import { validateInterpretation } from "@/lib/analysis/evidence";
 import {
   checkOrigin,
   errorResponse,
@@ -29,7 +30,16 @@ export async function GET(
       .limit(50);
     if (error) throw new HttpError(503, "Conversation history is unavailable.");
     return NextResponse.json(
-      { messages: data ?? [] },
+      {
+        messages: (data ?? []).map((message) => ({
+          id: message.id,
+          role: message.role,
+          content: message.content,
+          evidenceIds: message.evidence_ids ?? [],
+          evidenceLevel: message.evidence_level,
+          createdAt: message.created_at,
+        })),
+      },
       { headers: privateHeaders },
     );
   } catch (e) {
@@ -68,13 +78,39 @@ export async function POST(
     };
     let answer;
     try {
-      const context = buildContext(snapshot);
+      const { data: history, error: historyError } = await client
+        .from("analyst_messages")
+        .select("role,content")
+        .eq("analysis_id", id)
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(10);
+      if (historyError)
+        throw new ProviderError(
+          "unavailable",
+          "Conversation history is unavailable. Please retry.",
+        );
+      const context = buildQuestionContext(
+        snapshot,
+        parsed.data.question,
+        (history ?? [])
+          .filter((message) => message.role === "user")
+          .slice(0, 2)
+          .reverse()
+          .map((message) => message.content),
+      );
       const modelAnswer = await new GeminiProvider({
         apiKey: process.env.GEMINI_API_KEY ?? "",
         model: process.env.GEMINI_MODEL ?? "",
       }).answerQuestion({
         question: parsed.data.question,
         context: context.data,
+        history: (history ?? [])
+          .reverse()
+          .map((message) => ({
+            role: message.role,
+            content: message.content.slice(0, 5000),
+          })),
       });
       if (!modelAnswer || typeof modelAnswer !== "object")
         throw new Error("invalid");
@@ -82,13 +118,16 @@ export async function POST(
         content?: unknown;
         evidenceIds?: unknown;
         evidenceLevel?: unknown;
+        numericClaims?: unknown;
       };
-      const evidenceIds = Array.isArray(candidate.evidenceIds)
-        ? candidate.evidenceIds.filter(
-            (id): id is string =>
-              typeof id === "string" && context.allowedIds.has(id),
-          )
-        : [];
+      if (
+        !Array.isArray(candidate.evidenceIds) ||
+        candidate.evidenceIds.some(
+          (ref) => typeof ref !== "string" || !context.allowedIds.has(ref),
+        )
+      )
+        throw new Error("Invalid citation");
+      const evidenceIds = candidate.evidenceIds as string[];
       const level =
         candidate.evidenceLevel === "SUPPORTED" ||
         candidate.evidenceLevel === "POSSIBLE" ||
@@ -97,6 +136,29 @@ export async function POST(
           : "INSUFFICIENT";
       if (typeof candidate.content !== "string" || !candidate.content.trim())
         throw new Error("invalid");
+      validateInterpretation(
+        {
+          insights: [
+            {
+              id: "chat",
+              title: "Answer",
+              explanation: candidate.content,
+              category: "Other",
+              kind: level === "INSUFFICIENT" ? "unknown" : "pattern",
+              periodStart: `${snapshot.year}-01-01`,
+              periodEnd: `${snapshot.year}-12-31`,
+              evidenceIds,
+              evidenceLevel: level,
+              numericClaims: candidate.numericClaims,
+              limitations: "Limited to supplied records.",
+              isPrivate: true,
+            },
+          ],
+          contextNote: "",
+        },
+        snapshot,
+        context.allowedIds,
+      );
       answer = {
         id: crypto.randomUUID(),
         role: "assistant" as const,

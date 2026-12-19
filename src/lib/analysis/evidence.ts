@@ -79,7 +79,9 @@ export function validateInterpretation(
     );
     for (const match of prose.matchAll(/\b\d+(?:\.\d+)?\b/g))
       if (!allowedNumbers.has(match[0]))
-        throw new Error("Unverified numeric statement");
+        throw new Error(
+          `Unverified numeric statement: ${match[0]}. Every quantity must match a numericClaims aggregate value. Use ISO dates or month names without day numbers.`,
+        );
     insight.isPrivate = true;
   }
   return result;

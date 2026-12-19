@@ -17,5 +17,6 @@ export interface AIProvider {
   answerQuestion?(input: {
     question: string;
     context: unknown;
+    history?: { role: string; content: string }[];
   }): Promise<unknown>;
 }
