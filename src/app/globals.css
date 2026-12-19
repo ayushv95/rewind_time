@@ -2,18 +2,18 @@
 
 :root {
   color-scheme: dark;
-  --background: #141513;
-  --foreground: #f1eee6;
-  --card: #1c1d19;
-  --card-foreground: #f1eee6;
-  --primary: #d5dfab;
-  --primary-foreground: #24291a;
-  --muted: #252720;
-  --muted-foreground: #afafa3;
-  --accent: #2c3025;
-  --accent-foreground: #f1eee6;
-  --border: #373a30;
-  --ring: #d5dfab;
+  --background: #0e0f11;
+  --foreground: #f2ede3;
+  --card: #15171a;
+  --card-foreground: #f2ede3;
+  --primary: #d8a45b;
+  --primary-foreground: #21170a;
+  --muted: #1c1f23;
+  --muted-foreground: #aaa69d;
+  --accent: #28231d;
+  --accent-foreground: #f2ede3;
+  --border: #303238;
+  --ring: #d8a45b;
   --radius: 0.75rem;
 }
 
@@ -38,7 +38,7 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--background); color: var(--foreground); font-family: Arial, Helvetica, sans-serif; }
-::selection { background: #d5dfab; color: #24291a; }
+::selection { background: #d8a45b; color: #21170a; }
 :focus-visible { outline: 2px solid var(--ring); outline-offset: 5px; }
 .skip-link { position: fixed; top: -100px; left: 16px; z-index: 50; padding: 12px 20px; background: var(--primary); color: var(--primary-foreground); border-radius: 6px; }
 .skip-link:focus { top: 16px; }
@@ -46,3 +46,8 @@ body { margin: 0; background: var(--background); color: var(--foreground); font-
 .editorial { font-family: Georgia, "Times New Roman", serif; font-weight: 400; }
 .orbit-art { background: radial-gradient(ellipse at 55% 42%, #a9b88018, transparent 63%); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; } }
+
+:root { --supported: #92bd9f; --possible: #94b2ce; --warning: #dfa097; }
+.form-control { display: block; min-height: 44px; width: 100%; border: 1px solid var(--border); border-radius: 8px; background: var(--background); padding: 10px 12px; color: var(--foreground); }
+.chapter-heading { font-size: clamp(2rem, 4vw, 3.5rem); line-height: 1.12; letter-spacing: -0.04em; }
+.analysis-copy { font-size: 1rem; line-height: 1.8; }

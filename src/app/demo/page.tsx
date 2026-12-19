@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
-import { SectionPage } from "@/components/section-page";
-
-export const metadata: Metadata = { title: "Demo overview" };
-export default function DemoPage() { return <SectionPage sectionKey="overview" />; }
+import { AnalysisDashboard } from "@/components/analysis/dashboard";
+import { getDemoAnalysis } from "@/lib/demo/analysis";
+export const metadata: Metadata = { title: "Synthetic year overview" };
+export default async function DemoPage() {
+  return <AnalysisDashboard snapshot={await getDemoAnalysis()} />;
+}
