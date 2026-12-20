@@ -11,6 +11,7 @@ import {
 } from "@/lib/server/http";
 import { readBoundedBody } from "@/lib/ingestion/request-body";
 import { GeminiProvider } from "@/lib/ai/gemini";
+import { getGeminiConfig } from "@/lib/ai/config";
 import { ProviderError } from "@/lib/ai/provider";
 import { interpretAnalysis } from "@/lib/analysis/interpret";
 
@@ -51,15 +52,7 @@ export async function POST(
         422,
         "There are no dated records for this year. Review sources before interpretation.",
       );
-    if (
-      (process.env.AI_PROVIDER ?? "gemini") !== "gemini" ||
-      !process.env.GEMINI_API_KEY ||
-      !process.env.GEMINI_MODEL
-    )
-      throw new HttpError(
-        503,
-        "AI is not configured. Your saved records and calculations remain available.",
-      );
+    const config = getGeminiConfig();
     const admin = adminClient(),
       job = randomUUID();
     const { data: claimed, error: claimError } = await admin.rpc(
@@ -79,13 +72,7 @@ export async function POST(
     let result = null,
       message: string | null = null;
     try {
-      result = await interpretAnalysis(
-        snapshot,
-        new GeminiProvider({
-          apiKey: process.env.GEMINI_API_KEY,
-          model: process.env.GEMINI_MODEL,
-        }),
-      );
+      result = await interpretAnalysis(snapshot, new GeminiProvider(config));
     } catch (error) {
       message =
         error instanceof ProviderError
@@ -100,7 +87,7 @@ export async function POST(
         p_job: job,
         p_result: result,
         p_error: message,
-        p_model: process.env.GEMINI_MODEL,
+        p_model: config.model,
       },
     );
     if (saveError || !saved)
@@ -112,6 +99,10 @@ export async function POST(
       headers: privateHeaders,
     });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(
+      error instanceof ProviderError
+        ? new HttpError(503, error.message)
+        : error,
+    );
   }
 }

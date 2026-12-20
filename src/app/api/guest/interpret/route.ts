@@ -3,46 +3,67 @@ import { GeminiProvider } from "@/lib/ai/gemini";
 import { interpretAnalysis } from "@/lib/analysis/interpret";
 import { ProviderError } from "@/lib/ai/provider";
 import { readBoundedBody } from "@/lib/ingestion/request-body";
-import { errorResponse, HttpError, privateHeaders } from "@/lib/server/http";
+import {
+  checkOrigin,
+  errorResponse,
+  HttpError,
+  privateHeaders,
+} from "@/lib/server/http";
+import { getGeminiConfig } from "@/lib/ai/config";
+import { parseGuestSnapshot, createGuestTicket } from "@/lib/analysis/guest";
+import { cookies } from "next/headers";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 export async function POST(request: Request) {
   try {
-    if (request.headers.get("cookie")?.includes("rewind_guest_analysis=1"))
+    checkOrigin(request);
+    if ((await cookies()).get("rewind_guest_analysis")?.value === "1")
       throw new HttpError(
         429,
         "Your free guest analysis has already been used. Sign in to analyze another year.",
       );
-    if (!process.env.GEMINI_API_KEY || !process.env.GEMINI_MODEL)
-      throw new HttpError(
-        503,
-        "Gemini is not configured. Your deterministic review remains available.",
+    const config = getGeminiConfig();
+    let snapshot;
+    try {
+      snapshot = parseGuestSnapshot(
+        JSON.parse(
+          new TextDecoder().decode(
+            await readBoundedBody(request, 1_000_000, 5000),
+          ),
+        ),
       );
-    const snapshot = JSON.parse(
-      new TextDecoder().decode(await readBoundedBody(request, 220_000, 5000)),
-    );
-    if (
-      !snapshot ||
-      !Array.isArray(snapshot.files) ||
-      snapshot.files.length > 10 ||
-      JSON.stringify(snapshot).length > 200_000
-    )
-      throw new HttpError(400, "This guest review is too large to analyze.");
+    } catch {
+      throw new HttpError(
+        400,
+        "The review is invalid or too large. Upload your sources again (up to 5,000 records and 1 MB of processed text).",
+      );
+    }
     const interpretation = await interpretAnalysis(
       snapshot,
-      new GeminiProvider({
-        apiKey: process.env.GEMINI_API_KEY,
-        model: process.env.GEMINI_MODEL,
-      }),
+      new GeminiProvider(config),
     );
     const response = NextResponse.json(
       {
         ...snapshot,
         interpretation,
         status: "complete",
-        model: process.env.GEMINI_MODEL,
+        model: config.model,
       },
       { headers: privateHeaders },
+    );
+    response.cookies.set(
+      "rewind_guest_chat",
+      createGuestTicket(
+        snapshot,
+        process.env.GUEST_SESSION_SECRET || config.apiKey,
+      ),
+      {
+        httpOnly: true,
+        sameSite: "strict",
+        secure: process.env.NODE_ENV === "production",
+        maxAge: 86400,
+        path: "/api/guest",
+      },
     );
     response.cookies.set("rewind_guest_analysis", "1", {
       httpOnly: true,

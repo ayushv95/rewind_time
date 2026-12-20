@@ -10,6 +10,7 @@ import type { ParsedFile } from "@/types/ingestion";
 import type { AnalysisSnapshot } from "@/types/analysis";
 import { buildAggregates } from "@/lib/analysis/aggregate";
 import { AnalysisDashboard } from "./analysis/dashboard";
+import { AnalystPanel } from "./analysis/analyst-panel";
 
 export function AnalysisSave({
   year,
@@ -71,9 +72,10 @@ export function AnalysisSave({
           onChange={(event) => setConsent(event.target.checked)}
           className="mt-2 size-5 shrink-0"
         />
-        I understand that these records and category choices will be saved to my
-        private account. Raw uploads are processed temporarily; I can delete the
-        saved analysis.
+        I agree to send these records to Gemini for analysis.{" "}
+        {session
+          ? "The review will be saved to my private account."
+          : "No account is needed for this free review."}
       </label>
       <Button
         disabled={
@@ -85,49 +87,72 @@ export function AnalysisSave({
               "rewind_time_guest_review",
             );
             if (!used && guestFiles.length) {
-              const now = new Date().toISOString();
-              const id = crypto.randomUUID();
-              const filesForReview = guestFiles.map((file) => ({
-                ...file,
-                analysisId: id,
-                records: file.records.map((record) => ({
-                  ...record,
+              setBusy(true);
+              onBusyChange(true);
+              try {
+                const now = new Date().toISOString();
+                const id = crypto.randomUUID();
+                const filesForReview = guestFiles.map((file) => ({
+                  ...file,
                   analysisId: id,
-                })),
-              }));
-              const guest: AnalysisSnapshot = {
-                id,
-                title: `Guest review for ${year}`,
-                year,
-                files: filesForReview,
-                data: buildAggregates(filesForReview, year),
-                interpretation: null,
-                status: "ready",
-                error: null,
-                createdAt: now,
-                updatedAt: now,
-                mode: "private",
-                attempts: 0,
-                model: null,
-              };
-              setGuestSnapshot(guest);
-              setMessage(
-                "Generating your one-time free Gemini review. It will remain in this browser and will not be saved to Supabase.",
-              );
-              const response = await fetch("/api/guest/interpret", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(guest),
-              });
-              const result = await response.json();
-              if (response.ok) {
-                window.localStorage.setItem("rewind_time_guest_review", "used");
-                setGuestSnapshot(result);
-              } else
+                  records: file.records.map((record) => ({
+                    ...record,
+                    analysisId: id,
+                  })),
+                }));
+                const guest: AnalysisSnapshot = {
+                  id,
+                  title: title.trim(),
+                  year,
+                  files: filesForReview,
+                  data: buildAggregates(filesForReview, year),
+                  interpretation: null,
+                  status: "ready",
+                  error: null,
+                  createdAt: now,
+                  updatedAt: now,
+                  mode: "private",
+                  attempts: 0,
+                  model: null,
+                };
+                setGuestSnapshot(guest);
                 setMessage(
-                  result.error ??
-                    "Gemini could not complete the free review. Your deterministic calculations remain available.",
+                  "Gemini is reviewing your year and connecting the patterns…",
                 );
+                const response = await fetch("/api/guest/interpret", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  signal: AbortSignal.timeout(55000),
+                  body: JSON.stringify({
+                    id: guest.id,
+                    title: guest.title,
+                    year: guest.year,
+                    files: guest.files,
+                  }),
+                });
+                const result = await response.json();
+                if (response.ok) {
+                  window.localStorage.setItem(
+                    "rewind_time_guest_review",
+                    "used",
+                  );
+                  setGuestSnapshot(result);
+                  setMessage(
+                    "Your Gemini review is ready. Ask follow-up questions below.",
+                  );
+                } else
+                  setMessage(
+                    result.error ??
+                      "Gemini could not complete the review. Your uploads are preserved; please retry.",
+                  );
+              } catch {
+                setMessage(
+                  "Gemini could not be reached in time. Your uploads are preserved; please retry.",
+                );
+              } finally {
+                setBusy(false);
+                onBusyChange(false);
+              }
             } else {
               window.open("/account", "_blank", "noopener,noreferrer");
               setMessage(
@@ -175,7 +200,7 @@ export function AnalysisSave({
         }}
       >
         {busy
-          ? "Saving your year…"
+          ? "Analyzing your year…"
           : session
             ? "Analyze my year"
             : "Review my year free"}
@@ -186,9 +211,20 @@ export function AnalysisSave({
       {guestSnapshot && (
         <div className="border-t border-border pt-6">
           <p className="mb-4 text-sm text-primary">
-            Guest review · deterministic calculations only
+            {guestSnapshot.status === "complete"
+              ? "Your Gemini year review"
+              : "Your year’s calculated activity"}
           </p>
           <AnalysisDashboard snapshot={guestSnapshot} section="overview" />
+          {guestSnapshot.status === "complete" && (
+            <div className="mt-10">
+              <AnalystPanel
+                key={guestSnapshot.id}
+                snapshot={guestSnapshot}
+                guest
+              />
+            </div>
+          )}
           <div className="mt-6 flex flex-wrap gap-3">
             <Button asChild>
               <Link href="/account" target="_blank" rel="noreferrer">

@@ -2,11 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { authorize, adminClient } from "@/lib/supabase/server";
 import { loadAnalysis } from "@/lib/supabase/repository";
-import { answerGrounded } from "@/lib/workflow/grounded";
-import { GeminiProvider } from "@/lib/ai/gemini";
 import { ProviderError } from "@/lib/ai/provider";
-import { buildQuestionContext } from "@/lib/analysis/question-context";
-import { validateChatAnswer } from "@/lib/analysis/chat-answer";
+import { answerYearQuestion } from "@/lib/analysis/answer-question";
 import {
   checkOrigin,
   errorResponse,
@@ -14,6 +11,7 @@ import {
   privateHeaders,
 } from "@/lib/server/http";
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -90,43 +88,15 @@ export async function POST(
           "unavailable",
           "Conversation history is unavailable. Please retry.",
         );
-      const context = buildQuestionContext(
+      answer = await answerYearQuestion(
         snapshot,
         parsed.data.question,
-        (history ?? [])
-          .filter((message) => message.role === "user")
-          .slice(0, 2)
-          .reverse()
-          .map((message) => message.content),
+        (history ?? []).toReversed(),
       );
-      const modelAnswer = await new GeminiProvider({
-        apiKey: process.env.GEMINI_API_KEY ?? "",
-        model: process.env.GEMINI_MODEL ?? "",
-      }).answerQuestion({
-        question: parsed.data.question,
-        context: context.data,
-        history: (history ?? []).reverse().map((message) => ({
-          role: message.role,
-          content: message.content.slice(0, 5000),
-        })),
-      });
-      const candidate = validateChatAnswer(
-        modelAnswer,
-        snapshot,
-        context.allowedIds,
-      );
-      answer = {
-        id: crypto.randomUUID(),
-        role: "assistant" as const,
-        content: candidate.content,
-        evidenceIds: candidate.evidenceIds,
-        evidenceLevel: candidate.evidenceLevel,
-        createdAt: new Date().toISOString(),
-      };
     } catch (error) {
       if (error instanceof ProviderError)
         throw new HttpError(503, error.message);
-      answer = answerGrounded(snapshot, parsed.data.question);
+      throw error;
     }
     const { error } = await admin.from("analyst_messages").insert([
       { ...user, analysis_id: id, user_id: userId },

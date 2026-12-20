@@ -1,12 +1,9 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { AnalystPanel as YearChatPanel } from "./analyst-panel";
 import { useAuth } from "@/components/auth-provider";
 import type { AnalysisSnapshot } from "@/types/analysis";
-import type {
-  AnalystMessage,
-  NextYearPlan,
-  StorySnapshot,
-} from "@/types/workflow";
+import type { NextYearPlan, StorySnapshot } from "@/types/workflow";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 
@@ -27,107 +24,14 @@ function usePrivateFetch(id: string) {
 }
 export function AnalystPanel({ snapshot }: { snapshot: AnalysisSnapshot }) {
   const request = usePrivateFetch(snapshot.id);
-  const [messages, setMessages] = useState<AnalystMessage[]>([]);
-  const [question, setQuestion] = useState("");
-  const [error, setError] = useState("");
-  useEffect(() => {
-    void request("chat")
-      .then((r) => r.json())
-      .then((b) => setMessages(b.messages ?? []))
-      .catch(() => setError("Conversation history could not load."));
-  }, [request]);
   return (
     <div className="space-y-6">
-      <div>
-        <p className="eyebrow text-primary">
-          Phase 4 / Evidence-grounded questions
-        </p>
-        <h1 tabIndex={-1} className="editorial chapter-heading mt-4">
-          Ask about the year.
-        </h1>
-        <p className="analysis-copy mt-5 text-muted-foreground">
-          Answers use cited insights from this saved analysis. User context and
-          source evidence remain distinct.
-        </p>
-      </div>
-      <Card className="space-y-5 p-5 sm:p-7">
-        <div
-          className="max-h-[480px] space-y-4 overflow-auto"
-          aria-live="polite"
-        >
-          {messages.length === 0 && (
-            <p className="text-muted-foreground">
-              Ask which patterns, months, or categories deserve a closer look.
-            </p>
-          )}
-          {messages.map((m) => (
-            <div
-              key={m.id}
-              className={
-                m.role === "user"
-                  ? "ml-8 rounded-md bg-accent p-4"
-                  : "mr-8 rounded-md border border-border p-4"
-              }
-            >
-              <p className="text-xs text-muted-foreground">
-                {m.role === "user"
-                  ? "You"
-                  : `Evidence answer · ${m.evidenceLevel}`}
-              </p>
-              <p className="mt-2 leading-7">{m.content}</p>
-              {m.evidenceIds.length > 0 && (
-                <p className="mt-2 text-xs text-primary">
-                  Citations: {m.evidenceIds.join(", ")}
-                </p>
-              )}
-            </div>
-          ))}
-        </div>
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!question.trim()) return;
-            setError("");
-            const result = await request("chat", {
-              method: "POST",
-              body: JSON.stringify({ question }),
-            });
-            const body = await result.json();
-            if (!result.ok) setError(body.error ?? "Question failed.");
-            else {
-              setMessages((previous) => [
-                ...previous,
-                {
-                  id: crypto.randomUUID(),
-                  role: "user",
-                  content: question,
-                  evidenceIds: [],
-                  evidenceLevel: "INSUFFICIENT",
-                  createdAt: new Date().toISOString(),
-                },
-                body.answer,
-              ]);
-              setQuestion("");
-            }
-          }}
-          className="flex gap-3"
-        >
-          <input
-            aria-label="Ask about your year"
-            className="form-control"
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            maxLength={1000}
-            placeholder="What changed over the year?"
-          />
-          <Button type="submit">Ask</Button>
-        </form>
-        {error && <p role="alert">{error}</p>}
-      </Card>
+      <YearChatPanel snapshot={snapshot} />
       <CorrectionForm snapshot={snapshot} request={request} />
     </div>
   );
 }
+
 function CorrectionForm({
   snapshot,
   request,
